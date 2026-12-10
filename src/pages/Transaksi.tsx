@@ -73,10 +73,22 @@ export default function Transaksi() {
         await deleteSale(detail.id, adminPassword)
         setSuccess(`Transaksi ${detail.sale_no} dihapus. Stok dikembalikan server.`)
       } else {
-        // Edit sederhana: ubah diskon menjadi 0 (contoh alur) — server
-        // menyesuaikan stok/poin/kasbon. Edit item penuh dilakukan lewat
-        // Workers dengan payload items; di sini kirim paid_amount yang sama.
+        // Edit: server menghitung ulang dari item + metode bayar.
+        // Worker mewajibkan payment_method DAN items (tidak boleh kosong),
+        // jadi kirim item lama apa adanya; diskon/uang diterima boleh diubah.
+        const items = (detail.items ?? []).map((it) => ({
+          product_id: it.product_id ?? '',
+          unit_name: it.unit_name,
+          qty: it.qty_base,
+        }))
+        if (items.length === 0 || items.some((it) => !it.product_id)) {
+          setError('Detail item transaksi belum termuat. Tutup lalu buka lagi transaksinya.')
+          setAdminBusy(false)
+          return
+        }
         await updateSale(detail.id, {
+          payment_method: detail.payment_method,
+          items,
           paid_amount: detail.paid_amount,
           discount_total: detail.discount_total,
           admin_password: adminPassword,

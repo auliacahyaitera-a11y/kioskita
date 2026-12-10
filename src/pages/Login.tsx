@@ -130,7 +130,7 @@ export default function Login({ onLoggedIn, onNavigate }: Props) {
             Signup
           </button>
         </p>
-        <p className="auth-version">Kios Kita v1.5</p>
+        <p className="auth-version">Kios Kita v1.6</p>
       </div>
     </div>
   )
