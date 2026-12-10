@@ -258,8 +258,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 
 }
 .auth-logo .logo-circle img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .auth-brand { font-size: 22px; font-weight: 900; color: #14532d; letter-spacing: 0.01em; }
-.auth-title { font-size: 34px; font-weight: 900; color: #14532d; }
-.auth-sub { color: #33413a; font-weight: 700; font-size: 14px; margin: 4px 0 20px; }
+.auth-title { font-size: 34px; font-weight: 900; color: #14532d; text-align: center; }
+.auth-sub { color: #33413a; font-weight: 700; font-size: 14px; margin: 4px 0 20px; text-align: center; }
 .auth-field {
   display: flex; align-items: center; gap: 10px;
   background: #e8ecf2;

@@ -7,7 +7,8 @@
 // dihitung di server — frontend hanya menampilkan angka dari API
 // (angka lokal di kasir hanya perkiraan sebelum dikirim).
 
-export const API_URL = import.meta.env.VITE_API_URL ?? ''
+export const API_URL =
+  import.meta.env.VITE_API_URL ?? 'https://larismanis-api.auliacahya-itera.workers.dev'
 export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? ''
 export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 
