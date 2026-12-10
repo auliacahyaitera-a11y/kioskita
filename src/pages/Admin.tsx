@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import {
   ApiError,
   activatePro,
+  adminCreateResetLink,
   adminLogin,
+  adminResetPassword,
   adminStats,
   adminUsers,
   clearAdminToken,
@@ -14,6 +16,7 @@ import {
   type AdminUserRow,
 } from '../api'
 import { formatNumber, formatRp, formatRupiahInput, formatTanggal, parseRupiah } from '../lib/format'
+import { passwordBarColor, passwordLabel, passwordRules, passwordScore } from '../lib/password'
 import Modal from '../components/Modal'
 
 /**
@@ -33,6 +36,12 @@ export default function Admin() {
   const [success, setSuccess] = useState('')
   const [search, setSearch] = useState('')
   const [proOpen, setProOpen] = useState(false)
+  // Reset password owner (v1.3): set langsung atau buat link reset sekali pakai.
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetShowPassword, setResetShowPassword] = useState(false)
+  const [resetLink, setResetLink] = useState('')
+  const [resetCopied, setResetCopied] = useState(false)
   const [selected, setSelected] = useState<AdminUserRow | null>(null)
   const [proDays, setProDays] = useState('30')
   const [proAmount, setProAmount] = useState('49.000')
@@ -110,13 +119,56 @@ export default function Admin() {
     setProOpen(false)
   }
 
+  async function handleResetPasswordSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!selected) return
+    if (resetPassword.length < 8) {
+      setError('Password baru minimal 8 karakter.')
+      return
+    }
+    await run(
+      () => adminResetPassword(selected.id, resetPassword),
+      `Password ${selected.email} berhasil diganti. Minta owner login dengan password baru.`,
+    )
+    setResetPassword('')
+    setResetLink('')
+    setResetOpen(false)
+  }
+
+  async function handleCreateResetLink() {
+    if (!selected) return
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    setResetCopied(false)
+    try {
+      const res = await adminCreateResetLink(selected.id)
+      setResetLink(res.reset_link)
+      setSuccess(`Link reset untuk ${selected.email} dibuat — berlaku ${res.expires_in_minutes} menit, sekali pakai.`)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Gagal membuat link reset.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyResetLink() {
+    if (!resetLink) return
+    try {
+      await navigator.clipboard.writeText(resetLink)
+      setResetCopied(true)
+    } catch {
+      setError('Gagal menyalin otomatis — salin manual dari kolom di bawah.')
+    }
+  }
+
   if (!loggedIn) {
     return (
       <div className="auth-wrap auth-hills">
         <div className="auth-card auth-glass">
           <div className="auth-logo">
-            <div className="logo-circle">K</div>
-            <div className="auth-brand">Kioskita</div>
+            <div className="logo-circle"><img src="/logo-kios-kita.webp" alt="Logo Kios Kita" /></div>
+            <div className="auth-brand">Kios Kita</div>
           </div>
           <h1 className="auth-title">Panel Admin</h1>
           <p className="auth-sub">Login pemilik aplikasi</p>
@@ -174,7 +226,7 @@ export default function Admin() {
         <div className="header-inner">
           <div className="shop-logo">K</div>
           <div className="header-shop">
-            <div className="header-shop-name">Panel Admin Kioskita</div>
+            <div className="header-shop-name">Panel Admin Kios Kita</div>
             <div className="header-user">Pemilik aplikasi · session terpisah dari toko</div>
           </div>
           <button type="button" className="icon-btn" aria-label="Keluar dari Panel Admin" title="Keluar" onClick={logout}>
@@ -267,6 +319,22 @@ export default function Admin() {
                   <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(() => revokePro(u.id), `Pro dicabut untuk ${u.email}.`)}>
                     Cabut Pro
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelected(u)
+                      setResetPassword('')
+                      setResetLink('')
+                      setResetCopied(false)
+                      setError('')
+                      setSuccess('')
+                      setResetOpen(true)
+                    }}
+                  >
+                    Reset Password
+                  </button>
                   {u.is_active ? (
                     <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => run(() => deactivateAccount(u.id), `Akun ${u.email} dinonaktifkan. Login toko ditolak.`)}>
                       Nonaktifkan
@@ -309,6 +377,65 @@ export default function Admin() {
             <button type="submit" className="btn" disabled={busy}>{busy ? 'Mengaktifkan…' : 'Aktifkan Pro'}</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={resetOpen} title={`Reset Password — ${selected?.email ?? ''}`} onClose={() => setResetOpen(false)}>
+        <form onSubmit={handleResetPasswordSubmit}>
+          <div className="field">
+            <label htmlFor="reset-new-password">Password baru owner (minimal 8 karakter)</label>
+            <input
+              id="reset-new-password"
+              className="input"
+              type={resetShowPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+              placeholder="Password baru"
+            />
+          </div>
+          <button type="button" className="link-btn" onClick={() => setResetShowPassword((v) => !v)}>
+            {resetShowPassword ? 'Sembunyikan password' : 'Lihat password'}
+          </button>
+          {resetPassword ? (
+            <div className="pw-meter" style={{ marginTop: 10 }}>
+              <div className="pw-meter-bar">
+                <div className="pw-meter-fill" style={{ width: `${passwordScore(resetPassword) * 25}%`, background: passwordBarColor(passwordScore(resetPassword)) }} />
+              </div>
+              <div className="pw-meter-label">Kekuatan password: {passwordLabel(passwordScore(resetPassword))}</div>
+              <ul className="pw-rules">
+                {passwordRules(resetPassword).map((r) => (
+                  <li key={r.label} className={r.ok ? 'ok' : ''}>
+                    {r.ok ? '✓' : '○'} {r.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {error ? <div className="error-box">{error}</div> : null}
+          <div className="modal-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setResetOpen(false)}>Batal</button>
+            <button type="submit" className="btn" disabled={busy}>{busy ? 'Menyimpan…' : 'Ganti Password'}</button>
+          </div>
+        </form>
+        <div style={{ borderTop: '1px solid var(--border)', marginTop: 16, paddingTop: 14 }}>
+          <p className="small" style={{ marginBottom: 8 }}>
+            <strong>Atau buat link reset sekali pakai</strong> (berlaku 1 jam) — kirim link ini ke
+            owner lewat WA/email, owner buka linknya dan isi password baru sendiri.
+          </p>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={handleCreateResetLink}>
+            {busy ? 'Membuat…' : 'Buat Link Reset'}
+          </button>
+          {resetLink ? (
+            <>
+              <div className="field" style={{ marginTop: 10 }}>
+                <input className="input" readOnly value={resetLink} onFocus={(e) => e.target.select()} />
+              </div>
+              <button type="button" className="btn" onClick={copyResetLink}>
+                {resetCopied ? 'Link disalin ✓' : 'Salin Link'}
+              </button>
+            </>
+          ) : null}
+        </div>
       </Modal>
     </div>
   )

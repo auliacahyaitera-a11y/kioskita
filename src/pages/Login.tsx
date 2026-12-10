@@ -57,8 +57,8 @@ export default function Login({ onLoggedIn, onNavigate }: Props) {
     <div className="auth-wrap auth-hills">
       <div className="auth-card auth-glass">
         <div className="auth-logo">
-          <div className="logo-circle">K</div>
-          <div className="auth-brand">Kioskita</div>
+          <div className="logo-circle"><img src="/logo-kios-kita.webp" alt="Logo Kios Kita" /></div>
+          <div className="auth-brand">Kios Kita</div>
         </div>
         <h1 className="auth-title">Login</h1>
         <p className="auth-sub">Welcome back, please login to your account</p>
@@ -121,12 +121,16 @@ export default function Login({ onLoggedIn, onNavigate }: Props) {
           </button>
         </form>
         <p className="auth-foot">
+          <button type="button" className="link-btn link-light" onClick={() => onNavigate('forgot')}>
+            Lupa password?
+          </button>
+          {' '}atau{' '}
           Don&apos;t have an account?{' '}
           <button type="button" className="link-btn link-light" onClick={() => onNavigate('register')}>
             Signup
           </button>
         </p>
-        <p className="auth-version">Kioskita v1.2</p>
+        <p className="auth-version">Kios Kita v1.3</p>
       </div>
     </div>
   )

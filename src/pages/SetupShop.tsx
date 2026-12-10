@@ -36,8 +36,8 @@ export default function SetupShop({ shop, onDone }: Props) {
     <div className="auth-wrap auth-hills">
       <div className="auth-card auth-glass">
         <div className="auth-logo">
-          <div className="logo-circle">K</div>
-          <div className="auth-brand">Kioskita</div>
+          <div className="logo-circle"><img src="/logo-kios-kita.webp" alt="Logo Kios Kita" /></div>
+          <div className="auth-brand">Kios Kita</div>
         </div>
         <h1 className="auth-title">Siapkan Tokomu</h1>
         <p className="auth-sub">Satu langkah lagi sebelum bisa jualan</p>
