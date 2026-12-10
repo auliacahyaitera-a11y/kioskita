@@ -117,6 +117,90 @@ export const patch = <T>(path: string, body?: unknown, admin = false) =>
 export const del = <T>(path: string, admin = false) =>
   request<T>(path, { method: 'DELETE', admin })
 
+// ---------- Normalisasi kontrak Worker (v1.6) ----------
+// Worker membungkus isi di { ok, data } (sudah dibuka di request()),
+// TAPI bentuk `data`-nya tidak seragam: ada yang array langsung,
+// objek langsung, atau objek bernama; ada yang key-nya Indonesia
+// (snake_case) dan ada yang Inggris. Semua fungsi di bawah ini
+// memetakan bentuk Worker ke bentuk yang dipakai halaman-halaman,
+// supaya halaman tidak pernah menerima undefined / bentuk yang salah.
+function asArray<T>(v: unknown): T[] {
+  return Array.isArray(v) ? (v as T[]) : []
+}
+function asObj<T>(v: unknown): T {
+  return (v ?? {}) as T
+}
+/** Baris hasil insert/update Worker — tidak boleh null. */
+function mustRow<T>(v: unknown, msg: string): T {
+  if (v === null || v === undefined) throw new ApiError(msg)
+  return v as T
+}
+
+export interface WorkerReport {
+  from?: string
+  to?: string
+  total_transaksi?: number
+  omzet_kotor?: number
+  retur_total?: number
+  omzet_bersih?: number
+  hpp_total?: number
+  laba_kotor?: number
+  pengeluaran_operasional?: number
+  pemasukan_lain?: number
+  laba_bersih?: number
+  per_metode_bayar?: Record<string, number>
+  terlaris?: Array<{ product_name: string; qty: number; omzet: number; laba: number }>
+}
+
+/** Laporan Worker (key Indonesia) -> ReportData yang dipakai halaman. */
+function mapReport(r: WorkerReport): ReportData {
+  const byMethod = r.per_metode_bayar ?? {}
+  return {
+    date: r.from,
+    from: r.from,
+    to: r.to,
+    total_transactions: r.total_transaksi ?? 0,
+    omzet: r.omzet_kotor ?? 0,
+    net_omzet: r.omzet_bersih ?? 0,
+    gross_profit: r.laba_kotor ?? 0,
+    net_profit: r.laba_bersih ?? 0,
+    cash_total: byMethod.cash ?? 0,
+    qris_total: byMethod.qris ?? 0,
+    transfer_total: byMethod.transfer ?? 0,
+    kasbon_total: byMethod.kasbon ?? 0,
+    by_payment: byMethod,
+    top_products: (r.terlaris ?? []).map((t) => ({
+      name: t.product_name,
+      qty: t.qty ?? 0,
+      total: t.omzet ?? 0,
+    })),
+  }
+}
+
+export interface WorkerAdminStats {
+  total_akun?: number
+  akun_trial?: number
+  akun_pro?: number
+  akun_expired?: number
+  akun_nonaktif?: number
+  total_pendapatan_platform?: number
+  pendapatan_pro?: number
+  pendapatan_slot_karyawan?: number
+  jumlah_pembayaran?: number
+}
+
+/** Statistik admin Worker (key Indonesia) -> AdminStats. */
+function mapAdminStats(s: WorkerAdminStats): AdminStats {
+  return {
+    total_users: s.total_akun ?? 0,
+    pro_count: s.akun_pro ?? 0,
+    trial_count: s.akun_trial ?? 0,
+    expired_count: s.akun_expired ?? 0,
+    inactive_count: s.akun_nonaktif ?? 0,
+    total_revenue: s.total_pendapatan_platform ?? 0,
+  }
+}
+
 // ---------- Tipe data (sesuai supabase-schema.sql) ----------
 
 export type Role =
@@ -309,6 +393,8 @@ export interface AuditLog {
 
 export interface ReportData {
   date?: string
+  from?: string
+  to?: string
   total_transactions?: number
   omzet?: number
   net_omzet?: number
@@ -317,6 +403,7 @@ export interface ReportData {
   cash_total?: number
   qris_total?: number
   transfer_total?: number
+  kasbon_total?: number
   by_payment?: Record<string, number>
   daily?: Array<{ date: string; omzet: number; transactions: number }>
   top_products?: Array<{ name: string; qty: number; total: number }>
@@ -360,6 +447,10 @@ export async function register(body: {
     account_id: string
     shop_id: string
     role: Role
+    pro_status?: ProStatus
+    pro_until?: string | null
+    trial_ends_at?: string | null
+    trial_tx_used?: number
   }>('/api/auth/register', body)
   const user: AuthUser = {
     account_id: res.account_id,
@@ -374,6 +465,10 @@ export async function register(body: {
     account_id: res.account_id,
     name: body.shop_name,
     mode: body.mode,
+    pro_status: res.pro_status,
+    pro_until: res.pro_until ?? null,
+    trial_ends_at: res.trial_ends_at ?? null,
+    trial_tx_used: res.trial_tx_used,
   }
   saveAuth(res.token, user)
   return { token: res.token, user, shop }
@@ -390,6 +485,10 @@ export async function login(body: {
     role: Role
     shop_name: string
     mode: ShopMode
+    pro_status?: ProStatus
+    pro_until?: string | null
+    trial_ends_at?: string | null
+    trial_tx_used?: number
   }>('/api/auth/login', body)
   const user: AuthUser = {
     account_id: res.account_id,
@@ -403,6 +502,10 @@ export async function login(body: {
     account_id: res.account_id,
     name: res.shop_name,
     mode: res.mode,
+    pro_status: res.pro_status,
+    pro_until: res.pro_until ?? null,
+    trial_ends_at: res.trial_ends_at ?? null,
+    trial_tx_used: res.trial_tx_used,
   }
   saveAuth(res.token, user)
   return { token: res.token, user, shop }
@@ -431,6 +534,10 @@ export async function employeeLogin(body: {
     role: Role
     employee_id: string
     employee_name: string
+    pro_status?: ProStatus
+    pro_until?: string | null
+    trial_ends_at?: string | null
+    trial_tx_used?: number
   }>('/api/auth/employee-login', body)
   const user: AuthUser = {
     account_id: res.account_id,
@@ -445,6 +552,10 @@ export async function employeeLogin(body: {
     account_id: res.account_id,
     name: res.employee_name,
     mode: 'retail',
+    pro_status: res.pro_status,
+    pro_until: res.pro_until ?? null,
+    trial_ends_at: res.trial_ends_at ?? null,
+    trial_tx_used: res.trial_tx_used,
   }
   saveAuth(res.token, user)
   return { token: res.token, user, shop }
@@ -452,37 +563,111 @@ export async function employeeLogin(body: {
 
 // ---------- Toko & produk ----------
 
-export const getShop = () =>
-  get<{ shop: Shop; pro_status?: ProStatus; trial_remaining?: number }>('/api/shop/me')
-
-export const updateShop = (body: Partial<Shop>) =>
-  patch<{ shop: Shop }>('/api/shop/me', body)
-
-export const listProducts = (params?: { active?: boolean; q?: string }) => {
-  const qs = new URLSearchParams()
-  if (params?.active !== undefined) qs.set('active', String(params.active))
-  if (params?.q) qs.set('q', params.q)
-  const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return get<{ products: Product[] }>(`/api/products${suffix}`)
+// Worker: ok({ shop, account: { email, owner_name, ...plan } }).
+// Plan (pro_status, trial_ends_at, trial_tx_used) ditempel ke shop
+// supaya banner trial di Beranda langsung tampil.
+export async function getShop(): Promise<{
+  shop: Shop
+  account?: { email?: string; owner_name?: string | null } & Record<string, unknown>
+}> {
+  const res = await get<{
+    shop: Shop
+    account?: {
+      email?: string
+      owner_name?: string | null
+      pro_status?: ProStatus
+      pro_until?: string | null
+      trial_ends_at?: string | null
+      trial_tx_used?: number
+    }
+  }>('/api/shop/me')
+  const shop: Shop = {
+    ...res.shop,
+    pro_status: res.account?.pro_status ?? res.shop.pro_status,
+    pro_until: res.account?.pro_until ?? res.shop.pro_until ?? null,
+    trial_ends_at: res.account?.trial_ends_at ?? res.shop.trial_ends_at ?? null,
+    trial_tx_used: res.account?.trial_tx_used ?? res.shop.trial_tx_used,
+  }
+  return { shop, account: res.account }
 }
 
-export const saveProduct = (body: Partial<Product> & { id?: string }) =>
-  body.id
-    ? patch<{ product: Product }>(`/api/products/${body.id}`, body)
-    : post<{ product: Product }>('/api/products', body)
+// Worker: ok(barisan toko langsung). Bukan { shop }.
+export async function updateShop(body: Partial<Shop>): Promise<{ shop: Shop }> {
+  const row = await patch<Shop | null>('/api/shop/me', body)
+  return { shop: mustRow<Shop>(row, 'Gagal menyimpan toko.') }
+}
 
-export const deleteProduct = (id: string) =>
-  del<{ ok: boolean }>(`/api/products/${id}`)
+// Worker: ok(array produk langsung). Bukan { products }.
+// Perhatian: Worker menyaring hanya bila query-nya `is_active`,
+// bukan `active` — kirim nama param yang benar.
+export async function listProducts(params?: {
+  active?: boolean
+  q?: string
+}): Promise<{ products: Product[] }> {
+  const qs = new URLSearchParams()
+  if (params?.active !== undefined) qs.set('is_active', String(params.active))
+  if (params?.q) qs.set('q', params.q)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  const rows = await get<unknown>(`/api/products${suffix}`)
+  return { products: asArray<Product>(rows) }
+}
 
-export const listProductUnits = (productId: string) =>
-  get<{ units: ProductUnit[] }>(`/api/products/${productId}/units`)
+// Worker: ok(baris produk langsung) untuk create maupun update.
+// Bukan { product }.
+export async function saveProduct(
+  body: Partial<Product> & { id?: string },
+): Promise<{ product: Product }> {
+  const row = body.id
+    ? await patch<Product | null>(`/api/products/${body.id}`, body)
+    : await post<Product | null>('/api/products', body)
+  return { product: mustRow<Product>(row, 'Gagal menyimpan produk.') }
+}
 
-export const addProductUnit = (productId: string, body: ProductUnit) =>
-  post<{ unit: ProductUnit }>(`/api/products/${productId}/units`, body)
+// Worker TIDAK punya DELETE /api/products/:id. Hapus di UI ini
+// memang berarti "nonaktifkan" (teks konfirmasi di Produk.tsx):
+// PATCH is_active=false, produk hilang dari Kasir & Beranda.
+export async function deleteProduct(id: string): Promise<{ ok: boolean }> {
+  await patch(`/api/products/${id}`, { is_active: false })
+  return { ok: true }
+}
+
+// Worker TIDAK punya GET /api/products/:id/units; satuan ikut di
+// GET /api/products/:id ({ ...produk, units, recipe_lines }).
+export async function getProduct(id: string): Promise<{
+  product: Product
+  units: ProductUnit[]
+  recipe_lines?: unknown[]
+}> {
+  const row = await get<Record<string, unknown>>(`/api/products/${id}`)
+  const product = asObj<Product>(row)
+  return {
+    product,
+    units: asArray<ProductUnit>(row.units),
+    recipe_lines: asArray(row.recipe_lines),
+  }
+}
+
+export async function listProductUnits(
+  productId: string,
+): Promise<{ units: ProductUnit[] }> {
+  const { units } = await getProduct(productId)
+  return { units }
+}
+
+// Worker: ok(baris satuan langsung). Bukan { unit }.
+export async function addProductUnit(
+  productId: string,
+  body: ProductUnit,
+): Promise<{ unit: ProductUnit }> {
+  const row = await post<ProductUnit>(`/api/products/${productId}/units`, body)
+  return { unit: row }
+}
 
 // ---------- Kasir / penjualan ----------
 
-export const createSale = (body: {
+// Worker: ok(objek penjualan langsung { ...sale, items }).
+// Bukan { sale }.
+export async function createSale(body: {
   idempotency_key: string
   payment_method: PaymentMethod
   member_id?: string | null
@@ -490,163 +675,337 @@ export const createSale = (body: {
   paid_amount: number
   discount_total?: number
   customer_name?: string
-}) => post<{ sale: Sale }>('/api/sales', body)
+}): Promise<{ sale: Sale }> {
+  const row = await post<Sale>('/api/sales', body)
+  return { sale: row }
+}
 
-export const listSales = (date?: string) =>
-  get<{ sales: Sale[] }>(`/api/sales${date ? `?date=${date}` : ''}`)
+// Worker: ok(array penjualan langsung). Bukan { sales }.
+export async function listSales(date?: string): Promise<{ sales: Sale[] }> {
+  const rows = await get<unknown>(`/api/sales${date ? `?date=${date}` : ''}`)
+  return { sales: asArray<Sale>(rows) }
+}
 
-export const getSale = (id: string) =>
-  get<{ sale: Sale }>(`/api/sales/${id}`)
+// Worker: ok(objek penjualan langsung { ...sale, items, returns }).
+// Bukan { sale }.
+export async function getSale(id: string): Promise<{ sale: Sale }> {
+  const row = await get<Sale>(`/api/sales/${id}`)
+  return { sale: row }
+}
 
-export const updateSale = (
+// Worker: ok({ sale_id, sale_no, total }) — tanpa objek sale.
+export async function updateSale(
   id: string,
-  body: { items?: SaleItemInput[]; paid_amount?: number; discount_total?: number; admin_password: string },
-) => post<{ sale: Sale }>(`/api/sales/${id}/edit`, body)
+  body: {
+    payment_method?: PaymentMethod
+    items?: SaleItemInput[]
+    paid_amount?: number
+    discount_total?: number
+    admin_password: string
+  },
+): Promise<{ sale_id: string; sale_no: string; total: number }> {
+  return post<{ sale_id: string; sale_no: string; total: number }>(
+    `/api/sales/${id}/edit`,
+    body,
+  )
+}
 
-export const deleteSale = (id: string, adminPassword: string) =>
-  post<{ ok: boolean }>(`/api/sales/${id}/delete`, { admin_password: adminPassword })
+// Worker: ok({ sale_id, sale_no, status }) — tanpa field ok.
+export async function deleteSale(
+  id: string,
+  adminPassword: string,
+): Promise<{ ok: boolean; sale_id: string; sale_no: string; status: string }> {
+  const row = await post<{ sale_id: string; sale_no: string; status: string }>(
+    `/api/sales/${id}/delete`,
+    { admin_password: adminPassword },
+  )
+  return { ok: true, ...row }
+}
 
-export const createReturn = (body: {
+// Worker: ok(objek retur langsung { ...ret, items }) — refund
+// dihitung server secara prorata, bukan dari angka frontend.
+export async function createReturn(body: {
   sale_id: string
   reason?: string
   refund_amount: number
   refund_method?: string
   condition: 'sellable' | 'damaged'
   items: Array<{ sale_item_id: string; product_id?: string; qty_base: number; refund_per_item: number }>
-}) => post<{ ok: boolean }>('/api/returns', body)
+}): Promise<{ ok: boolean }> {
+  await post('/api/returns', body)
+  return { ok: true }
+}
 
 // ---------- Stok ----------
 
-export const getStock = () =>
-  get<{ products: Product[]; moves?: StockMove[] }>('/api/stock')
+// Worker: ok({ products, ingredients }). Bukan { products, moves }.
+export async function getStock(): Promise<{
+  products: Product[]
+  ingredients?: unknown[]
+}> {
+  const res = await get<{ products: Product[]; ingredients?: unknown[] }>('/api/stock')
+  return { products: asArray<Product>(res.products), ingredients: res.ingredients ?? [] }
+}
 
-export const stockPurchase = (body: {
+// Worker: ok(baris stock_moves langsung). Bukan { ok }.
+export async function stockPurchase(body: {
   product_id: string
   qty_base: number
   buy_price?: number
-}) => post<{ ok: boolean }>('/api/stock/purchase', body)
+}): Promise<{ ok: boolean }> {
+  await post('/api/stock/purchase', body)
+  return { ok: true }
+}
 
-export const stockTransfer = (body: { product_id: string; qty_base: number }) =>
-  post<{ ok: boolean }>('/api/stock/transfer', body)
+export async function stockTransfer(body: {
+  product_id: string
+  qty_base: number
+}): Promise<{ ok: boolean }> {
+  await post('/api/stock/transfer', body)
+  return { ok: true }
+}
 
-export const stockOpname = (body: {
+// Worker minta `qty_actual` (stok hasil hitung fisik) + `reason` wajib.
+// Frontend memanggilnya `qty_base` — dipetakan di sini.
+export async function stockOpname(body: {
   product_id: string
   qty_base: number
   reason: string
   note?: string
-}) => post<{ ok: boolean }>('/api/stock/opname', body)
+  location?: 'shop' | 'warehouse'
+}): Promise<{ ok: boolean }> {
+  const { qty_base, ...rest } = body
+  await post('/api/stock/opname', { ...rest, qty_actual: qty_base })
+  return { ok: true }
+}
 
-export const listStockMoves = () =>
-  get<{ moves: StockMove[] }>('/api/stock/moves')
+// Worker: ok(array mutasi langsung). Bukan { moves }.
+export async function listStockMoves(): Promise<{ moves: StockMove[] }> {
+  const rows = await get<unknown>('/api/stock/moves')
+  return { moves: asArray<StockMove>(rows) }
+}
 
 // ---------- Keuangan, hutang, member ----------
 
-export const listFinance = (from?: string, to?: string) => {
-  const qs = new URLSearchParams()
-  if (from) qs.set('from', from)
-  if (to) qs.set('to', to)
-  const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return get<{ records: FinanceRecord[]; summary?: Record<string, number> }>(
-    `/api/finance${suffix}`,
-  )
+// Worker: ok(array catatan langsung). Bukan { records }.
+// Perhatian: Worker TIDAK membaca query `from`/`to` (hanya `date`),
+// jadi rentang tanggal disaring di sini, di sisi frontend.
+export async function listFinance(
+  from?: string,
+  to?: string,
+): Promise<{ records: FinanceRecord[] }> {
+  const rows = await get<unknown>('/api/finance')
+  let records = asArray<FinanceRecord>(rows)
+  if (from) records = records.filter((r) => r.record_date >= from)
+  if (to) records = records.filter((r) => r.record_date <= to)
+  return { records }
 }
 
-export const addFinance = (body: {
+// Worker: ok(baris catatan langsung). Bukan { record }.
+export async function addFinance(body: {
   record_date: string
   type: 'income' | 'expense'
   category?: string
   amount: number
   payment_method?: string
   note?: string
-}) => post<{ record: FinanceRecord }>('/api/finance', body)
+}): Promise<{ record: FinanceRecord }> {
+  const row = await post<FinanceRecord>('/api/finance', body)
+  return { record: row }
+}
 
-export const listDebts = (direction?: 'receivable' | 'payable') =>
-  get<{ debts: Debt[] }>(
+// Worker: ok(array hutang langsung). Bukan { debts }.
+export async function listDebts(
+  direction?: 'receivable' | 'payable',
+): Promise<{ debts: Debt[] }> {
+  const rows = await get<unknown>(
     `/api/debts${direction ? `?direction=${direction}` : ''}`,
   )
+  return { debts: asArray<Debt>(rows) }
+}
 
-export const payDebt = (
+// Worker: ok(baris hutang hasil update langsung). Bukan { debt }.
+export async function payDebt(
   id: string,
   body: { amount: number; payment_method?: string; note?: string },
-) => post<{ debt: Debt }>(`/api/debts/${id}/pay`, body)
+): Promise<{ debt: Debt }> {
+  const row = await post<Debt>(`/api/debts/${id}/pay`, body)
+  return { debt: row }
+}
 
-export const listMembers = () =>
-  get<{ members: Member[] }>('/api/members')
+// Worker: ok(array member langsung). Bukan { members }.
+export async function listMembers(): Promise<{ members: Member[] }> {
+  const rows = await get<unknown>('/api/members')
+  return { members: asArray<Member>(rows) }
+}
 
-export const addMember = (body: { name: string; phone?: string }) =>
-  post<{ member: Member }>('/api/members', body)
+// Worker: ok(baris member langsung). Bukan { member }.
+export async function addMember(body: {
+  name: string
+  phone?: string
+}): Promise<{ member: Member }> {
+  const row = await post<Member>('/api/members', body)
+  return { member: row }
+}
 
 // ---------- Shift, tutup buku, laporan, log ----------
 
-export const openShift = (body: { opening_cash: number }) =>
-  post<{ shift: Shift }>('/api/shifts/open', body)
+// Worker: ok(baris shift langsung). Bukan { shift }.
+export async function openShift(body: {
+  opening_cash: number
+}): Promise<{ shift: Shift }> {
+  const row = await post<Shift>('/api/shifts/open', body)
+  return { shift: row }
+}
 
-export const closeShift = (body: { actual_cash: number; deposit_to_owner?: number }) =>
-  post<{ shift: Shift }>('/api/shifts/close', body)
+export async function closeShift(body: {
+  actual_cash: number
+  deposit_to_owner?: number
+}): Promise<{ shift: Shift }> {
+  const row = await post<Shift>('/api/shifts/close', body)
+  return { shift: row }
+}
 
-export const currentShift = () =>
-  get<{ shift: Shift | null }>('/api/shifts/current')
+// Worker: ok(objek shift langsung ATAU null bila tidak ada shift
+// terbuka). Bukan { shift }.
+export async function currentShift(): Promise<{ shift: Shift | null }> {
+  const row = await get<Shift | null>('/api/shifts/current')
+  return { shift: row ?? null }
+}
 
-export const createClosing = (body: { close_date: string; deposit_to_owner?: number }) =>
-  post<{ closing: DailyClosing }>('/api/closings/day', body)
+// Worker: ok(baris tutup buku langsung). Bukan { closing }.
+export async function createClosing(body: {
+  close_date: string
+  deposit_to_owner?: number
+}): Promise<{ closing: DailyClosing }> {
+  const row = await post<DailyClosing>('/api/closings/day', body)
+  return { closing: row }
+}
 
-export const listClosings = (date?: string) =>
-  get<{ closings: DailyClosing[] }>(`/api/closings${date ? `?date=${date}` : ''}`)
+// Worker: ok(array tutup buku langsung). Bukan { closings }.
+// Perhatian: Worker membaca `from`/`to`, bukan `date`.
+export async function listClosings(
+  date?: string,
+): Promise<{ closings: DailyClosing[] }> {
+  const suffix = date ? `?from=${date}&to=${date}` : ''
+  const rows = await get<unknown>(`/api/closings${suffix}`)
+  return { closings: asArray<DailyClosing>(rows) }
+}
 
-export const getDailyReport = (date?: string) =>
-  get<{ report: ReportData }>(`/api/reports/daily${date ? `?date=${date}` : ''}`)
+// Worker: ok(objek laporan LANGSUNG, key Indonesia snake_case).
+// Bukan { report } dan bukan field Inggris — dipetakan di mapReport().
+export async function getDailyReport(
+  date?: string,
+): Promise<{ report: ReportData }> {
+  const row = await get<WorkerReport>(
+    `/api/reports/daily${date ? `?date=${date}` : ''}`,
+  )
+  return { report: mapReport(asObj<WorkerReport>(row)) }
+}
 
-export const getRangeReport = (from: string, to: string) =>
-  get<{ report: ReportData }>(`/api/reports/range?from=${from}&to=${to}`)
+export async function getRangeReport(
+  from: string,
+  to: string,
+): Promise<{ report: ReportData }> {
+  const row = await get<WorkerReport>(`/api/reports/range?from=${from}&to=${to}`)
+  return { report: mapReport(asObj<WorkerReport>(row)) }
+}
 
-export const listAuditLogs = () =>
-  get<{ logs: AuditLog[] }>('/api/audit-logs')
+// Worker: ok(array log langsung). Bukan { logs }.
+export async function listAuditLogs(): Promise<{ logs: AuditLog[] }> {
+  const rows = await get<unknown>('/api/audit-logs')
+  return { logs: asArray<AuditLog>(rows) }
+}
 
 // ---------- Karyawan ----------
 
-export const listEmployees = () =>
-  get<{ employees: Employee[] }>('/api/employees')
+// Worker: ok(array karyawan langsung). Bukan { employees }.
+export async function listEmployees(): Promise<{ employees: Employee[] }> {
+  const rows = await get<unknown>('/api/employees')
+  return { employees: asArray<Employee>(rows) }
+}
 
-export const addEmployee = (body: {
+// Worker: ok(baris karyawan langsung, tanpa password_hash).
+// Bukan { employee }.
+export async function addEmployee(body: {
   name: string
   email?: string
   password?: string
   role: Role
-}) => post<{ employee: Employee }>('/api/employees', body)
+}): Promise<{ employee: Employee }> {
+  const row = await post<Employee>('/api/employees', body)
+  return { employee: row }
+}
 
-export const updateEmployee = (id: string, body: Partial<Employee> & { password?: string }) =>
-  patch<{ employee: Employee }>(`/api/employees/${id}`, body)
+// Worker BELUM punya PATCH /api/employees/:id — ubah status
+// karyawan (nonaktifkan/aktifkan) belum bisa dari frontend.
+// Dicoba dulu (siapa tahu Worker sudah ditambah), kalau 404,
+// lempar pesan yang jelas, bukan "Data tidak ditemukan."
+export async function updateEmployee(
+  id: string,
+  body: Partial<Employee> & { password?: string },
+): Promise<{ employee: Employee }> {
+  try {
+    const row = await patch<Employee>(`/api/employees/${id}`, body)
+    return { employee: row }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) {
+      throw new ApiError(
+        'Ubah karyawan belum didukung server (endpoint belum ada). Minta admin memperbarui Worker.',
+        404,
+      )
+    }
+    throw e
+  }
+}
 
 // ---------- Panel Admin (route /admin terpisah) ----------
 
+// Worker: ok({ token, role: "admin" }).
 export async function adminLogin(password: string): Promise<{ token: string }> {
-  const res = await post<{ ok: boolean; token: string }>(
-    '/api/admin/login',
-    { password },
-  )
+  const res = await post<{ token: string; role?: string }>('/api/admin/login', {
+    password,
+  })
   saveAdminToken(res.token)
-  return res
+  return { token: res.token }
 }
 
-export const adminUsers = () =>
-  get<{ users: AdminUserRow[] }>('/api/admin/users', true)
+// Worker: ok(array akun langsung). Bukan { users }.
+export async function adminUsers(): Promise<{ users: AdminUserRow[] }> {
+  const rows = await get<unknown>('/api/admin/users', true)
+  return { users: asArray<AdminUserRow>(rows) }
+}
 
-export const adminStats = () =>
-  get<{ stats: AdminStats }>('/api/admin/stats', true)
+// Worker: ok(objek statistik LANGSUNG, key Indonesia).
+// Bukan { stats } dan bukan field Inggris — dipetakan di mapAdminStats().
+export async function adminStats(): Promise<{ stats: AdminStats }> {
+  const row = await get<WorkerAdminStats>('/api/admin/stats', true)
+  return { stats: mapAdminStats(asObj<WorkerAdminStats>(row)) }
+}
 
-export const activatePro = (
+// Worker: ok({ account_id, ... }) — tanpa field ok. Dipetakan ke { ok: true }.
+export async function activatePro(
   id: string,
   body: { days: number; amount: number; note?: string },
-) => post<{ ok: boolean }>(`/api/admin/users/${id}/activate-pro`, body, true)
+): Promise<{ ok: boolean }> {
+  await post(`/api/admin/users/${id}/activate-pro`, body, true)
+  return { ok: true }
+}
 
-export const revokePro = (id: string) =>
-  post<{ ok: boolean }>(`/api/admin/users/${id}/revoke-pro`, {}, true)
+export async function revokePro(id: string): Promise<{ ok: boolean }> {
+  await post(`/api/admin/users/${id}/revoke-pro`, {}, true)
+  return { ok: true }
+}
 
-export const deactivateAccount = (id: string) =>
-  post<{ ok: boolean }>(`/api/admin/users/${id}/deactivate`, {}, true)
+export async function deactivateAccount(id: string): Promise<{ ok: boolean }> {
+  await post(`/api/admin/users/${id}/deactivate`, {}, true)
+  return { ok: true }
+}
 
-export const reactivateAccount = (id: string) =>
-  post<{ ok: boolean }>(`/api/admin/users/${id}/reactivate`, {}, true)
+export async function reactivateAccount(id: string): Promise<{ ok: boolean }> {
+  await post(`/api/admin/users/${id}/reactivate`, {}, true)
+  return { ok: true }
+}
 
 // Reset password owner toko (v1.3) — hanya dari Panel Admin.
 export const adminResetPassword = (id: string, password: string) =>
