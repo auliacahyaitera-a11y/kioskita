@@ -99,7 +99,13 @@ async function request<T>(
       res.status,
     )
   }
-  return data as T
+  // Worker selalu membungkus isi di { ok: true, data: {...} } — buka bungkusnya
+  // supaya semua pemanggil (login, produk, penjualan, ...) menerima isinya langsung.
+  const payload =
+    (data as Record<string, unknown>).data !== undefined
+      ? (data as Record<string, unknown>).data
+      : data
+  return payload as T
 }
 
 export const get = <T>(path: string, admin = false) =>
@@ -349,24 +355,57 @@ export async function register(body: {
   mode: ShopMode
   device_marker?: string
 }): Promise<{ token: string; user: AuthUser; shop: Shop }> {
-  const res = await post<{ ok: boolean; token: string; user: AuthUser; shop: Shop }>(
-    '/api/auth/register',
-    body,
-  )
-  saveAuth(res.token, res.user)
-  return res
+  const res = await post<{
+    token: string
+    account_id: string
+    shop_id: string
+    role: Role
+  }>('/api/auth/register', body)
+  const user: AuthUser = {
+    account_id: res.account_id,
+    shop_id: res.shop_id,
+    email: body.email,
+    owner_name: body.owner_name,
+    name: body.shop_name,
+    role: 'owner',
+  }
+  const shop: Shop = {
+    id: res.shop_id,
+    account_id: res.account_id,
+    name: body.shop_name,
+    mode: body.mode,
+  }
+  saveAuth(res.token, user)
+  return { token: res.token, user, shop }
 }
 
 export async function login(body: {
   email: string
   password: string
 }): Promise<{ token: string; user: AuthUser; shop: Shop }> {
-  const res = await post<{ ok: boolean; token: string; user: AuthUser; shop: Shop }>(
-    '/api/auth/login',
-    body,
-  )
-  saveAuth(res.token, res.user)
-  return res
+  const res = await post<{
+    token: string
+    account_id: string
+    shop_id: string
+    role: Role
+    shop_name: string
+    mode: ShopMode
+  }>('/api/auth/login', body)
+  const user: AuthUser = {
+    account_id: res.account_id,
+    shop_id: res.shop_id,
+    email: body.email,
+    role: res.role,
+    name: res.shop_name,
+  }
+  const shop: Shop = {
+    id: res.shop_id,
+    account_id: res.account_id,
+    name: res.shop_name,
+    mode: res.mode,
+  }
+  saveAuth(res.token, user)
+  return { token: res.token, user, shop }
 }
 
 // ---------- Reset password (v1.3, tanpa layanan email) ----------
@@ -385,12 +424,30 @@ export async function employeeLogin(body: {
   email: string
   password: string
 }): Promise<{ token: string; user: AuthUser; shop: Shop }> {
-  const res = await post<{ ok: boolean; token: string; user: AuthUser; shop: Shop }>(
-    '/api/auth/employee-login',
-    body,
-  )
-  saveAuth(res.token, res.user)
-  return res
+  const res = await post<{
+    token: string
+    account_id: string
+    shop_id: string
+    role: Role
+    employee_id: string
+    employee_name: string
+  }>('/api/auth/employee-login', body)
+  const user: AuthUser = {
+    account_id: res.account_id,
+    shop_id: res.shop_id,
+    employee_id: res.employee_id,
+    email: body.email,
+    name: res.employee_name,
+    role: res.role,
+  }
+  const shop: Shop = {
+    id: res.shop_id,
+    account_id: res.account_id,
+    name: res.employee_name,
+    mode: 'retail',
+  }
+  saveAuth(res.token, user)
+  return { token: res.token, user, shop }
 }
 
 // ---------- Toko & produk ----------
