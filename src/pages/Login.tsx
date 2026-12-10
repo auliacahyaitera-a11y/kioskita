@@ -60,7 +60,7 @@ export default function Login({ onLoggedIn, onNavigate }: Props) {
           <div className="logo-circle"><img src="/logo-kios-kita.webp" alt="Logo Kios Kita" /></div>
           <div className="auth-brand">Kios Kita</div>
         </div>
-        <h1 className="auth-title">Login</h1>
+        <h1 className="auth-title">LOGIN</h1>
         <p className="auth-sub">Welcome back, please login to your account</p>
         <form onSubmit={handleSubmit}>
           <div className="auth-field">
@@ -130,7 +130,7 @@ export default function Login({ onLoggedIn, onNavigate }: Props) {
             Signup
           </button>
         </p>
-        <p className="auth-version">Kios Kita v1.3</p>
+        <p className="auth-version">Kios Kita v1.4</p>
       </div>
     </div>
   )
