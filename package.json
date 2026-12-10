@@ -3,7 +3,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
-  "description": "Kioskita — aplikasi kasir UMKM Retail. Frontend React + Vite untuk Cloudflare Pages, memanggil Workers API.",
+  "description": "Kios Kita \u2014 aplikasi kasir UMKM Retail. Frontend React + Vite untuk Cloudflare Pages, memanggil Workers API.",
   "devDependencies": {
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
@@ -11,7 +11,7 @@
     "typescript": "^5.5.4",
     "vite": "^5.4.8"
   },
-  "name": "kioskita-frontend",
+  "name": "kios-kita-frontend",
   "private": true,
   "scripts": {
     "build": "tsc -b && vite build",
@@ -19,5 +19,5 @@
     "preview": "vite preview"
   },
   "type": "module",
-  "version": "1.2.0"
+  "version": "1.3.0"
 }
