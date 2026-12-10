@@ -1,4 +1,4 @@
-// Kioskita — lapisan API.
+// Kios Kita — lapisan API.
 // Semua data lewat Cloudflare Workers (VITE_API_URL). Frontend hanya
 // memakai 3 env publik: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY,
 // VITE_API_URL. Token login disimpan di localStorage dan dikirim
@@ -368,6 +368,18 @@ export async function login(body: {
   return res
 }
 
+// ---------- Reset password (v1.3, tanpa layanan email) ----------
+// Link reset sekali pakai dibuat admin lewat Panel Admin. Token JWT reset
+// berlaku 1 jam; setelah password diganti, token tidak bisa dipakai lagi
+// (tidak ada tabel baru — token tidak disimpan di database).
+
+export async function resetPassword(body: {
+  token: string
+  password: string
+}): Promise<{ ok: boolean }> {
+  return post<{ ok: boolean }>('/api/auth/reset-password', body)
+}
+
 export async function employeeLogin(body: {
   email: string
   password: string
@@ -577,3 +589,14 @@ export const deactivateAccount = (id: string) =>
 
 export const reactivateAccount = (id: string) =>
   post<{ ok: boolean }>(`/api/admin/users/${id}/reactivate`, {}, true)
+
+// Reset password owner toko (v1.3) — hanya dari Panel Admin.
+export const adminResetPassword = (id: string, password: string) =>
+  post<{ ok: boolean }>(`/api/admin/users/${id}/reset-password`, { password }, true)
+
+export const adminCreateResetLink = (id: string) =>
+  post<{ reset_link: string; expires_in_minutes: number }>(
+    `/api/admin/users/${id}/reset-link`,
+    {},
+    true,
+  )

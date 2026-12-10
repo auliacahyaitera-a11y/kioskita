@@ -13,6 +13,8 @@ import { isOnline, queueCount, syncOfflineQueue, watchOnlineStatus } from './lib
 import Header from './components/Header'
 import BottomNav, { NAV_ICONS, type NavItem } from './components/BottomNav'
 import Login from './pages/Login'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import Register from './pages/Register'
 import SetupShop from './pages/SetupShop'
 import Dashboard from './pages/Dashboard'
@@ -32,6 +34,8 @@ import Laporan from './pages/Laporan'
 export type Route =
   | 'login'
   | 'register'
+  | 'forgot'
+  | 'reset'
   | 'setup'
   | 'dashboard'
   | 'kasir'
@@ -110,10 +114,13 @@ function routeAllowed(route: Route, role: Role): boolean {
 }
 
 function initialRoute(): Route {
-  // Dukung /admin langsung: Pages SPA fallback mengarah ke index.html,
-  // lalu route dibaca dari pathname.
+  // Dukung /admin dan /reset langsung: Pages SPA fallback mengarah ke
+  // index.html, lalu route dibaca dari pathname.
   if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
     return 'admin'
+  }
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/reset')) {
+    return 'reset'
   }
   return getToken() ? 'dashboard' : 'login'
 }
@@ -194,6 +201,12 @@ export default function App() {
   if (!loggedIn || !user) {
     if (route === 'register') {
       return <Register onRegistered={handleLoggedIn} onNavigate={navigate} />
+    }
+    if (route === 'forgot') {
+      return <ForgotPassword onNavigate={navigate} />
+    }
+    if (route === 'reset') {
+      return <ResetPassword onNavigate={navigate} />
     }
     return <Login onLoggedIn={handleLoggedIn} onNavigate={navigate} />
   }
